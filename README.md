@@ -61,6 +61,32 @@ swift build
 swift run WebexPresenceMenuBar
 ```
 
+## Install as a macOS Application
+
+To build and install the unsigned `.app` bundle for only the current user, run:
+
+```bash
+chmod +x Scripts/install-app.sh
+Scripts/install-app.sh --user
+```
+
+This installs the app to:
+
+```text
+~/Applications/Webex Presence Menu Bar.app
+```
+
+To install system-wide into `/Applications`, run:
+
+```bash
+chmod +x Scripts/install-app.sh
+Scripts/install-app.sh
+```
+
+The system-wide install may prompt for `sudo` if your user cannot write to `/Applications`.
+
+Because the app is unsigned, macOS may require you to allow it in **System Settings > Privacy & Security** the first time you open it.
+
 ## Notes
 
 - The app alerts only when the observed status changes into one of the selected statuses.

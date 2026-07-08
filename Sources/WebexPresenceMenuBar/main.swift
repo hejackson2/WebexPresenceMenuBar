@@ -1,6 +1,7 @@
 import AppKit
 import Combine
 import SwiftUI
+import UserNotifications
 
 private let monitoredStatuses = [
     "active",
@@ -23,15 +24,42 @@ struct WebexPresenceMenuBarApp: App {
         MenuBarExtra {
             PresenceMonitorView(monitor: monitor)
         } label: {
-            Image(systemName: monitor.isMonitoring ? "bell.badge.fill" : "person.crop.circle.badge.clock")
+            MenuBarIcon(isMonitoring: monitor.isMonitoring)
         }
         .menuBarExtraStyle(.window)
     }
 }
 
-final class AppDelegate: NSObject, NSApplicationDelegate {
+struct MenuBarIcon: View {
+    let isMonitoring: Bool
+
+    var body: some View {
+        if let image = NSImage(named: "MenuBarIcon") {
+            Image(nsImage: image)
+                .resizable()
+                .scaledToFit()
+                .frame(width: 18, height: 18)
+        } else {
+            Image(systemName: isMonitoring ? "bell.badge.fill" : "person.crop.circle.badge.clock")
+        }
+    }
+}
+
+final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
+
+        if Bundle.main.bundleURL.pathExtension == "app" {
+            UNUserNotificationCenter.current().delegate = self
+            UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
+        }
+    }
+
+    func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        willPresent notification: UNNotification
+    ) async -> UNNotificationPresentationOptions {
+        [.banner, .sound]
     }
 }
 
@@ -260,7 +288,42 @@ final class PresenceMonitor: ObservableObject {
     }
 
     private func showBannerNotification(title: String, body: String) {
-        let script = "display notification \(appleScriptString(body)) with title \(appleScriptString(title)) sound name \"Glass\""
+        NSSound(named: NSSound.Name("Glass"))?.play()
+
+        guard Bundle.main.bundleURL.pathExtension == "app" else {
+            Self.showAppleScriptBanner(title: title, body: body)
+            return
+        }
+
+        UNUserNotificationCenter.current().getNotificationSettings { settings in
+            guard settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional else {
+                Self.showAppleScriptBanner(title: title, body: body)
+                return
+            }
+
+            let content = UNMutableNotificationContent()
+            content.title = title
+            content.body = body
+            content.sound = .default
+
+            if let iconURL = Bundle.main.url(forResource: "MenuBarIcon", withExtension: "png"),
+               let attachment = try? UNNotificationAttachment(identifier: "MenuBarIcon", url: iconURL) {
+                content.attachments = [attachment]
+            }
+
+            UNUserNotificationCenter.current().add(UNNotificationRequest(
+                identifier: UUID().uuidString,
+                content: content,
+                trigger: nil
+            )) { error in
+                guard error != nil else { return }
+                Self.showAppleScriptBanner(title: title, body: body)
+            }
+        }
+    }
+
+    private nonisolated static func showAppleScriptBanner(title: String, body: String) {
+        let script = "display notification \(Self.appleScriptString(body)) with title \(Self.appleScriptString(title)) sound name \"Glass\""
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
         process.arguments = ["-e", script]
@@ -272,7 +335,7 @@ final class PresenceMonitor: ObservableObject {
         }
     }
 
-    private func appleScriptString(_ value: String) -> String {
+    private nonisolated static func appleScriptString(_ value: String) -> String {
         let escaped = value
             .replacingOccurrences(of: "\\", with: "\\\\")
             .replacingOccurrences(of: "\"", with: "\\\"")
